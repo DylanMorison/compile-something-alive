@@ -330,24 +330,43 @@
   .heat{
     display:grid;
     grid-auto-flow:column;
+    grid-template-columns:repeat(53, 1fr);
     grid-template-rows:repeat(7, 1fr);
     gap:3px;
-    min-width:760px;
+    min-width:742px;
   }
   .heat i{
-    display:block; width:11px; height:11px;
+    display:block; width:auto; height:auto; aspect-ratio:1;
     background:#0E1421;
     opacity:0; transform:scale(.5);
     transition:opacity .4s ease, transform .4s cubic-bezier(.2,.9,.3,1.4), background .4s;
   }
   .heat.on i{ opacity:1; transform:none; }
+  .heat i.future{ background:transparent; }
+  .heat i.today{ box-shadow:0 0 0 1px var(--beam), 0 0 9px rgba(70,229,255,.5); }
   .heat-scroll{ overflow-x:auto; padding-bottom:var(--s2); }
-  .heat-cap{
-    font-family:var(--mono); font-size:11.5px; letter-spacing:.16em;
-    text-transform:uppercase; color:var(--dimmer);
-    display:flex; justify-content:space-between; gap:var(--s2); flex-wrap:wrap;
-    margin-top:var(--s2);
+
+  .streak{
+    display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--s4);
+    margin-top:var(--s3); padding-top:var(--s3);
+    border-top:1px solid var(--line);
   }
+  .fig{ display:flex; flex-direction:column; gap:5px; }
+  .fig b{
+    font-family:var(--disp);
+    font-variation-settings:'wdth' 108,'wght' 800;
+    font-size:34px; line-height:1; color:var(--phosphor);
+    font-variant-numeric:tabular-nums;
+  }
+  .fig span{
+    font-family:var(--mono); font-size:10.5px; letter-spacing:.2em;
+    text-transform:uppercase; color:var(--dimmer);
+  }
+  .streak-note{
+    margin:0 0 3px auto; max-width:36ch; text-align:right;
+    font-size:15px; color:var(--dim); text-wrap:balance;
+  }
+  .streak-note.warn{ color:var(--dimmer); }
 
   .stats{
     display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
@@ -443,6 +462,11 @@
   .rv.in{ opacity:1; transform:none; }
 
   /* ---------- responsive ---------- */
+  @media (max-width:720px){
+    .streak{ gap:var(--s3); }
+    .streak-note{ margin:var(--s2) 0 0; text-align:left; max-width:none; }
+  }
+
   @media (max-width:920px){
     .hero-grid{ grid-template-columns:1fr; gap:var(--s4); }
     .loop-grid{ grid-template-columns:1fr; gap:var(--s4); }
@@ -605,7 +629,7 @@
   <section class="band" id="compound">
     <div class="wrap">
       <div class="band-head rv">
-        <p class="eyebrow">Compounding &middot; 365 commits</p>
+        <p class="eyebrow">Compounding &middot; your actual streak</p>
         <h2 class="dsp band-title">One square is nothing.<br>Three hundred is a career.</h2>
         <p class="lede">Nothing you build today will feel like enough. That's the trick of it &mdash;
           the graph only makes sense looking backwards.</p>
@@ -613,11 +637,14 @@
 
       <div class="rv">
         <div class="heat-scroll">
-          <div class="heat" id="heat" role="img" aria-label="A year of daily commits, filling in"></div>
+          <div class="heat" id="heat" role="img" aria-label="Your visit history, one square per day for the past year"></div>
         </div>
-        <div class="heat-cap">
-          <span>Day 001 &mdash; you had no idea what you were doing</span>
-          <span>Day 365 &mdash; people ask you how it works</span>
+        <div class="streak">
+          <div class="fig"><b id="stkCur">&mdash;</b><span>day streak</span></div>
+          <div class="fig"><b id="stkMax">&mdash;</b><span>longest run</span></div>
+          <div class="fig"><b id="stkTot">&mdash;</b><span>days logged</span></div>
+          <div class="fig"><b id="stkSince">&mdash;</b><span>first showed up</span></div>
+          <p class="streak-note" id="stkNote"></p>
         </div>
       </div>
 
@@ -888,20 +915,105 @@
     traceBtn.textContent = solved ? "\u21BA  Show the error" : "Trace it \u2192";
   });
 
-  /* ---------- heatmap ---------- */
+  /* ---------- heatmap: real visit history ---------- */
   var heat = document.getElementById("heat");
-  (function(){
+  var heatScroll = heat.parentNode;
+  var VKEY = "csa.visits";
+  var MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+  function p2(n){ return n < 10 ? "0" + n : "" + n; }
+  function dkey(d){ return d.getFullYear() + "-" + p2(d.getMonth()+1) + "-" + p2(d.getDate()); }
+  function fromKey(k){ return new Date(k + "T00:00:00"); }
+  function shift(k, n){ var d = fromKey(k); d.setDate(d.getDate() + n); return dkey(d); }
+
+  // Load history. Private browsing and sandboxed frames can throw on access.
+  var storageOK = true, visits = {};
+  try {
+    var raw = window.localStorage.getItem(VKEY);
+    visits = raw ? (JSON.parse(raw) || {}) : {};
+    if (typeof visits !== "object" || visits === null) visits = {};
+  } catch (e) { storageOK = false; visits = {}; }
+
+  var today = new Date(); today.setHours(0,0,0,0);
+  var todayK = dkey(today);
+  visits[todayK] = (visits[todayK] || 0) + 1;
+  if (storageOK) {
+    try { window.localStorage.setItem(VKEY, JSON.stringify(visits)); }
+    catch (e) { storageOK = false; }
+  }
+
+  var LEVELS = ["#0E1421", "#3A2A12", "#8A5A18", "#D0821F", "#FFA23A"];
+  function level(c){
+    if (!c) return 0;
+    if (c === 1) return 1;
+    if (c <= 3) return 2;
+    if (c <= 6) return 3;
+    return 4;
+  }
+
+  (function renderHeat(){
+    var DAYS = 371;                       // 53 weeks, one column each
+    var end = new Date(today);
+    end.setDate(end.getDate() + (6 - end.getDay()));   // pad out to Saturday
+    var d = new Date(end);
+    d.setDate(d.getDate() - (DAYS - 1));
+
     var html = "";
-    for (var i=0;i<371;i++){
-      var ramp = i/371;
-      var r = Math.random() * (0.28 + ramp * 1.25);
-      var col = r < 0.30 ? "#0E1421"
-              : r < 0.62 ? "#3A2A12"
-              : r < 0.92 ? "#8A5A18"
-              : r < 1.16 ? "#D0821F" : "#FFA23A";
-      html += '<i style="background:' + col + '; transition-delay:' + (i * 3) + 'ms"></i>';
+    for (var i = 0; i < DAYS; i++){
+      var k = dkey(d);
+      var future = d > today;
+      var c = visits[k] || 0;
+      var cls = future ? "future" : (k === todayK ? "today" : "");
+      var label = MON[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+      if (!future) label += c ? " \u2014 " + c + " visit" + (c > 1 ? "s" : "") : " \u2014 nothing";
+      html += '<i' + (cls ? ' class="' + cls + '"' : '') +
+              ' style="background:' + (future ? "transparent" : LEVELS[level(c)]) +
+              '; transition-delay:' + (i * 2) + 'ms" title="' + label + '"></i>';
+      d.setDate(d.getDate() + 1);
     }
     heat.innerHTML = html;
+    if (heatScroll) heatScroll.scrollLeft = heatScroll.scrollWidth;
+  })();
+
+  (function renderStreak(){
+    var keys = Object.keys(visits).sort();
+    var total = keys.length;
+
+    var cur = 0, walk = todayK;
+    while (visits[walk]) { cur++; walk = shift(walk, -1); }
+
+    var longest = 0, run = 0;
+    for (var i = 0; i < keys.length; i++){
+      run = (i > 0 && keys[i] === shift(keys[i-1], 1)) ? run + 1 : 1;
+      if (run > longest) longest = run;
+    }
+
+    var f = fromKey(keys[0]);
+    var since = MON[f.getMonth()] + " " + f.getDate();
+
+    var note, warn = false;
+    if (!storageOK){
+      note = "This browser is blocking local storage, so the graph can't remember you between visits.";
+      warn = true;
+    } else if (total === 1){
+      note = "One square. That is the entire graph. Come back tomorrow and it is two.";
+    } else if (cur === 1){
+      note = "Back after a break. The graph does not hold it against you \u2014 that is day " + total + " logged. Start the run again.";
+    } else if (cur < 7){
+      note = cur + " days in a row. This is the fragile part. Do not break it.";
+    } else if (cur < 30){
+      note = cur + " days straight. That is not motivation any more, that is a habit.";
+    } else {
+      note = cur + " consecutive days. Look at the graph. You did that.";
+    }
+
+    document.getElementById("stkCur").textContent = cur;
+    document.getElementById("stkMax").textContent = longest;
+    document.getElementById("stkTot").textContent = total;
+    document.getElementById("stkSince").textContent = since;
+    var n = document.getElementById("stkNote");
+    n.textContent = note;
+    if (warn) n.classList.add("warn");
   })();
 
   /* ---------- reveals ---------- */
@@ -909,7 +1021,10 @@
     entries.forEach(function(e){
       if (!e.isIntersecting) return;
       e.target.classList.add("in");
-      if (e.target.querySelector && e.target.querySelector("#heat")) heat.classList.add("on");
+      if (e.target.querySelector && e.target.querySelector("#heat")){
+        heat.classList.add("on");
+        if (heatScroll) heatScroll.scrollLeft = heatScroll.scrollWidth;
+      }
       io.unobserve(e.target);
     });
   }, { threshold: 0.16 });

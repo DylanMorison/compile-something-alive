@@ -10,7 +10,8 @@ A single-page, dependency-free site about why software engineering is worth it.
 - Hero headline that decrypts out of glyph noise, beside a self-typing shell session
 - An interactive five-state build loop: write -> run -> break -> get it -> ship
 - A real stack trace that resolves line-by-line into what the error taught you
-- A year-long commit heatmap and a stat row on compounding
+- A commit-style heatmap of **your own visits**, with live current/longest streak
+  counters, kept in `localStorage` (nothing leaves your browser)
 - A deploy button that runs a build log, fills a progress bar, and bursts code glyphs
 
 ## Stack
