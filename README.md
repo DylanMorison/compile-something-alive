@@ -2,7 +2,7 @@
 
 A single-page, dependency-free site about why software engineering is worth it.
 
-**Live:** https://REPLACE_ME.github.io/compile-something-alive/
+**Live:** https://dylanmorison.github.io/compile-something-alive/
 
 ## What's in it
 
